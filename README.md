@@ -243,16 +243,19 @@ use Peppermint\Changelog\Services\ChangelogService;
 
 $service = app(ChangelogService::class);
 
-// Alle Changelogs
+// Alle Changelogs — nur Frontmatter und Rohtext, OHNE html_content
 $service->all();
 
-// Nur veroeffentlichte
+// Nur veroeffentlichte (ebenfalls ohne html_content)
 $service->published();
 
-// Einzelnen finden
+// Einen Listeneintrag fuer die Ausgabe rendern (ergaenzt html_content)
+$service->withHtml($service->published()->first());
+
+// Einzelnen finden — mit html_content
 $service->find('v1-0-0');
 
-// Pending Modal fuer User
+// Pending Modal fuer User — mit html_content, nur dieser eine wird gerendert
 $service->getPendingModalChangelog($user);
 
 // Read-Tracking

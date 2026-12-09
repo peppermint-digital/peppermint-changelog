@@ -28,5 +28,23 @@
         }
     },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "require-dev": {
+        "orchestra/testbench": "^9.0|^10.0|^11.0",
+        "pestphp/pest": "^3.0|^4.0",
+        "inertiajs/inertia-laravel": "^2.0|^3.0"
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Peppermint\\Changelog\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "pest"
+    }
 }

@@ -18,7 +18,10 @@ class ChangelogController extends Controller
     {
         $user = auth()->user();
 
+        // Die Seite zeigt je Eintrag eine Textvorschau — hier wird jeder
+        // ausgegebene Eintrag gerendert, siehe ChangelogService::withHtml().
         $changelogs = $this->changelogService->publishedFor($user)
+            ->map(fn ($changelog) => $this->changelogService->withHtml($changelog))
             ->map(fn ($changelog) => [
                 'slug' => $changelog['slug'],
                 'version' => $changelog['version'],

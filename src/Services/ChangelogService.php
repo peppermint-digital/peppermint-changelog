@@ -34,6 +34,14 @@ class ChangelogService
      *
      * Eine Uhrzeit im Frontmatter wäre die Alternative gewesen — sie müsste aber
      * jeder Eintrag mitführen, und der Bestand hat sie nicht.
+     *
+     * Die Einträge der Liste tragen KEIN `html_content`. Liste, Filter und
+     * Sortierung brauchen nur das Frontmatter; das Markdown wird erst für den
+     * Eintrag gerendert, der wirklich ausgegeben wird ({@see withHtml()}).
+     * Vorher renderte jeder Aufruf alle Dateien — und {@see getPendingModalChangelog()}
+     * läuft über `HandleInertiaRequests` bei jedem Seitenaufruf. Gemessen am
+     * 09.12.2026 im Peppermint Manager: 526 Dateien, 1,2–2 s je Seitenaufruf,
+     * 58 % der CPU-Zeit der Testsuite (Bug #1723).
      */
     public function all(): Collection
     {
@@ -44,7 +52,7 @@ class ChangelogService
         $files = File::glob($this->changelogPath.'/*.md');
 
         return collect($files)
-            ->map(fn ($file) => $this->parseFile($file))
+            ->map(fn ($file) => $this->parseFile($file, withHtml: false))
             ->filter()
             ->sortByDesc(fn (array $changelog): array => [
                 $changelog['published_at']->getTimestamp(),
@@ -118,7 +126,7 @@ class ChangelogService
     }
 
     /**
-     * Get a single changelog by slug.
+     * Get a single changelog by slug, including its rendered `html_content`.
      */
     public function find(string $slug): ?array
     {
@@ -129,6 +137,23 @@ class ChangelogService
         }
 
         return $this->parseFile($file);
+    }
+
+    /**
+     * Den Eintrag um sein gerendertes `html_content` ergänzen.
+     *
+     * Für Einträge aus {@see all()}, {@see published()} oder {@see publishedFor()},
+     * die tatsächlich mit ihrem Text ausgegeben werden.
+     *
+     * @param  array<string, mixed>  $changelog
+     * @return array<string, mixed>
+     */
+    public function withHtml(array $changelog): array
+    {
+        return [
+            ...$changelog,
+            'html_content' => $this->renderMarkdown((string) ($changelog['content'] ?? '')),
+        ];
     }
 
     /**
@@ -162,9 +187,12 @@ class ChangelogService
         // es.
         $weggeklickt = $this->getDismissedModalSlugsForUser($user, $kandidaten->pluck('slug')->all());
 
-        return $kandidaten
+        $changelog = $kandidaten
             ->reject(fn ($changelog) => in_array($changelog['slug'], $weggeklickt, true))
             ->first();
+
+        // Gerendert wird nur der eine Eintrag, den das Modal zeigt.
+        return $changelog ? $this->withHtml($changelog) : null;
     }
 
     /**
@@ -313,9 +341,19 @@ class ChangelogService
     }
 
     /**
-     * Parse a markdown file with YAML frontmatter.
+     * Markdown zu HTML — die eine Stelle, an der gerendert wird.
      */
-    protected function parseFile(string $filePath): ?array
+    protected function renderMarkdown(string $markdown): string
+    {
+        return Str::markdown($markdown);
+    }
+
+    /**
+     * Parse a markdown file with YAML frontmatter.
+     *
+     * @param  bool  $withHtml  false für Listen: `html_content` fehlt dann, siehe {@see all()}.
+     */
+    protected function parseFile(string $filePath, bool $withHtml = true): ?array
     {
         $slug = pathinfo($filePath, PATHINFO_FILENAME);
 
@@ -326,18 +364,19 @@ class ChangelogService
             $content = File::get($filePath);
 
             if (! preg_match('/^---\s*\n(.*?)\n---\s*\n(.*)$/s', $content, $matches)) {
-                return [
+                $changelog = [
                     'slug' => $slug,
                     'version' => $slug,
                     'title' => $slug,
                     'content' => $content,
-                    'html_content' => Str::markdown($content),
                     'is_markdown' => true,
                     'published_at' => now(),
                     'show_modal' => false,
                     'is_active' => true,
                     'is_published' => true,
                 ];
+
+                return $withHtml ? $this->withHtml($changelog) : $changelog;
             }
 
             $frontmatter = Yaml::parse($matches[1]);
@@ -347,18 +386,19 @@ class ChangelogService
                 ? \Carbon\Carbon::parse($frontmatter['published_at'])
                 : now();
 
-            return [
+            $changelog = [
                 'slug' => $slug,
                 'version' => $frontmatter['version'] ?? $slug,
                 'title' => $frontmatter['title'] ?? $slug,
                 'content' => $markdownContent,
-                'html_content' => Str::markdown($markdownContent),
                 'is_markdown' => true,
                 'published_at' => $publishedAt,
                 'show_modal' => $frontmatter['show_modal'] ?? false,
                 'is_active' => $frontmatter['is_active'] ?? true,
                 'is_published' => $publishedAt->isPast() || $publishedAt->isToday(),
             ];
+
+            return $withHtml ? $this->withHtml($changelog) : $changelog;
         } catch (\Throwable $e) {
             Log::warning('[changelog] Datei übersprungen (Parse-Fehler): '.basename($filePath).' — '.$e->getMessage());
 
